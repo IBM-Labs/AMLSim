@@ -41,7 +41,8 @@ def load_alert_param(_alert_param_csv):
         for row in reader:
             count = int(row[count_idx])
             alert_type = row[type_idx]
-            is_ordered = int(row[schedule_idx]) > 0
+            # CycleTypology schedules 0 and 1 are ordered; schedule 2 is unordered.
+            is_ordered = int(row[schedule_idx]) in (0, 1)
             accounts = (int(row[min_acct_idx]), int(row[max_acct_idx]))
             amount = (float(row[min_amt_idx]), float(row[max_amt_idx]))
             period = (int(row[min_period_idx]), int(row[max_period_idx]))
@@ -117,7 +118,7 @@ def satisfies_params(alert_sub_g, param):
     init_amount = [attr["amount"] for attr in tx_attrs if attr["date"] == start_date][0]
     alert_type = param["type"]
 
-    if alert_type == "cycle" and not is_cycle(alert_sub_g):
+    if alert_type == "cycle" and not is_cycle(alert_sub_g, param["ordered"]):
         return False
     elif alert_type == "scatter_gather" and not is_scatter_gather(alert_sub_g):
         return False
@@ -144,37 +145,31 @@ def satisfies_params(alert_sub_g, param):
 
 
 def is_cycle(alert_sub_g: nx.DiGraph, is_ordered: bool = True):
+    """Check that the entire alert is one directed ring of transfers."""
     alert_id = alert_sub_g.graph["alert_id"]
-    edges = alert_sub_g.edges(data=True)
-    cycles = list(nx.simple_cycles(alert_sub_g))  # Use simple_cycles function directly (subgraph is small enough)
-    if len(cycles) != 1:
+    if (alert_sub_g.number_of_nodes() < 2
+            or any(alert_sub_g.in_degree(node) != 1 or alert_sub_g.out_degree(node) != 1
+                   for node in alert_sub_g)
+            or not nx.is_strongly_connected(alert_sub_g)):
         logging.info("Alert %s is not a cycle pattern" % alert_id)
         return False
+
     if is_ordered:
-        edges.sort(key=lambda e: e[2]["date"])
-        next_orig = None
-        next_amt = sys.float_info.max
-        next_date = datetime.strptime("1970-01-01", "%Y-%m-%d")
-        for orig, bene, attr in edges:
-            if next_orig is not None and orig != next_orig:
-                logging.info("Alert %s is not a cycle pattern" % alert_id)
+        node = next(iter(alert_sub_g))
+        prev = None
+        breaks = 0
+        # Walk the ring plus its first edge again. A rotation may omit one
+        # transition, so even same-day transfers need no arbitrary sort order.
+        for _ in range(alert_sub_g.number_of_nodes() + 1):
+            successor = next(iter(alert_sub_g.successors(node)))
+            attr = alert_sub_g[node][successor]
+            if prev is not None and (attr["date"] < prev["date"] or attr["amount"] == prev["amount"]):
+                breaks += 1
+            if breaks > 1:
+                logging.info("Alert %s cycle transactions are unordered" % alert_id)
                 return False
-            else:
-                next_orig = bene
-
-            amount = attr["amount"]
-            if amount == next_amt:
-                logging.info("Alert %s cycle transaction amounts are unordered" % alert_id)
-                return False
-            else:
-                next_amt = amount
-
-            date = attr["date"]
-            if date < next_date:
-                logging.info("Alert %s cycle transactions are chronologically unordered" % alert_id)
-                return False
-            else:
-                next_date = date
+            prev = attr
+            node = successor
     return True
 
 

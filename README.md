@@ -160,6 +160,11 @@ python3 scripts/visualize/plot_distributions.py conf.json
 python3 scripts/validation/validate_alerts.py conf.json
 ```
 
+For a `cycle` alert, the validator requires the whole subgraph to be one
+directed ring. A chain missing the return transfer or a ring with a stray
+transfer does not pass. Cycle schedules `0` and `1` also require a traversal
+in nondecreasing date order; transfers on the same day follow the ring,
+not the order of the CSV rows. Schedule `2` does not require date order.
 
 ## 6. Remove all log and generated image files from `outputs` directory and a temporal directory
 ```bash
