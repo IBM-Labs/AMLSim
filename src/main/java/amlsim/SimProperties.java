@@ -1,3 +1,4 @@
+// Modified by EarlyMule-TG (2026-11-30): optional "earlymule" block of conf.json (harder data, data spec section 12).
 package amlsim;
 
 import java.io.*;
@@ -19,6 +20,7 @@ public class SimProperties {
     private JSONObject cashOutProp;
     private String workDir;
     private double marginRatio;  // Ratio of margin for AML typology transactions
+    private double newPartnerShare = 0.0;  // EarlyMule-TG: share of normal transfers sent to a random account (0 = off)
     private int seed;  // Seed of randomness
     private String simName;  // Simulation name
 
@@ -46,6 +48,12 @@ public class SimProperties {
         cashInProp = defaultProp.getJSONObject("cash_in");
         cashOutProp = defaultProp.getJSONObject("cash_out");
         marginRatio = defaultProp.getDouble("margin_ratio");
+        // EarlyMule-TG: the block is absent in the original configurations, which then run unchanged
+        JSONObject emProp = jsonObject.optJSONObject("earlymule");
+        if (emProp != null) {
+            newPartnerShare = emProp.optDouble("new_partner_share", 0.0);
+        }
+        System.out.println("Share of normal transfers redirected to a new partner: " + newPartnerShare);
 
         String envSeed = System.getenv("RANDOM_SEED");
         seed = envSeed != null ? Integer.parseInt(envSeed) : generalProp.getInt("random_seed");
@@ -102,6 +110,11 @@ public class SimProperties {
 
     public double getMarginRatio(){
         return marginRatio;
+    }
+
+    /** EarlyMule-TG: share of normal transfers whose receiver is replaced by a random account (0 = off). */
+    public double getNewPartnerShare(){
+        return newPartnerShare;
     }
 
     int getNumBranches(){

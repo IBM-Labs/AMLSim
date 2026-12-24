@@ -1,8 +1,10 @@
+// Modified by EarlyMule-TG (2026-11-30): normal transfers can be redirected to a new partner (makeTransaction).
 package amlsim.model;
 
 import amlsim.Account;
 import amlsim.AccountGroup;
 import amlsim.AMLSim;
+import amlsim.model.aml.AMLTypology;  // EarlyMule-TG
 
 /**
  * Base class of transaction models
@@ -140,6 +142,17 @@ public abstract class AbstractTransactionModel {
      * @param dest Destination account
      */
     protected void makeTransaction(long step, double amount, Account orig, Account dest){
+        // EarlyMule-TG: harder data (data spec section 12, change 1). A share of normal transfers goes to a random
+        // account instead of the scheduled partner, so normal accounts also meet new partners. Timing, amount and
+        // volume stay as scheduled; typologies are never redirected. No random draw happens when the share is 0,
+        // so the original configurations give the same output as before.
+        double share = AMLSim.getSimProp().getNewPartnerShare();
+        if (share > 0 && !(this instanceof AMLTypology) && AMLSim.getRandom().nextDouble() < share) {
+            Account other = AMLSim.getRandomAccount(orig);
+            if (other != null) {
+                dest = other;
+            }
+        }
         makeTransaction(step, amount, orig, dest, false, -1);
     }
 }

@@ -1,3 +1,6 @@
+// Modified by EarlyMule-TG (2026-11-03): the alert loader passes layer and dwell columns to
+// LayeredMuleTypology. See the "EarlyMule-TG:" comment in loadAlertMemberFile.
+// Modified by EarlyMule-TG (2026-11-30, 2026-12-10): static access to a random normal-model main account (getRandomAccount) for the harder data.
 package amlsim;
 
 import amlsim.model.AbstractTransactionModel;
@@ -12,6 +15,7 @@ import amlsim.model.normal.MutualTransactionModel;
 import amlsim.model.normal.PeriodicalTransactionModel;
 import amlsim.model.normal.SingleTransactionModel;
 import amlsim.model.aml.AMLTypology;
+import amlsim.model.aml.LayeredMuleTypology;  // EarlyMule-TG
 import amlsim.stat.Diameter;
 import sim.engine.SimState;
 
@@ -71,6 +75,25 @@ public class AMLSim extends SimState {
         simulatorName = simProp.getSimName();
 	}
  
+	// EarlyMule-TG: main accounts of the normal models, in load order, for normal transfers redirected to a new
+	// partner. Drawing from all accounts woke dormant accounts as receive-only accounts and grew the regular
+	// population (15.4K to 26.9K on the 80K hard level), which made "sends at all" a mule shortcut (2026-12-10).
+	// Main accounts are the ones that already send (14,251 on the main dataset, all regular).
+	private static List<Account> normalMembers = new ArrayList<>();
+	private static Set<Account> normalMemberSet = new HashSet<>();
+
+	/** EarlyMule-TG: a random main account of a normal model other than `exclude`; null if there is none. */
+	public static Account getRandomAccount(Account exclude){
+		if (normalMembers.size() < 2) {
+			return null;
+		}
+		Account a = exclude;
+		while (a == exclude) {
+			a = normalMembers.get(rand.nextInt(normalMembers.size()));
+		}
+		return a;
+	}
+
 	public static Random getRandom(){
 	    return rand;
     }
@@ -306,6 +329,9 @@ public class AMLSim extends SimState {
 				}
 
 				account.addAccountGroup(accountGroup);
+				if (isMain && normalMemberSet.add(account)) {
+					normalMembers.add(account);  // EarlyMule-TG: pool of getRandomAccount
+				}
 
 				AbstractTransactionModel model;
 
@@ -370,10 +396,26 @@ public class AMLSim extends SimState {
 			}
 			Account account = getAccountFromID(accountID);
 			alert.addMember(account);
+			// EarlyMule-TG: layered mule typologies need each member's layer and the dwell range.
+			// Older alert member files have no such columns and are read as before.
+			if(alert.getModel() instanceof LayeredMuleTypology){
+				LayeredMuleTypology layered = (LayeredMuleTypology) alert.getModel();
+				layered.setMemberLayer(account, Integer.parseInt(elements[columnIndex.get("layer")]));
+				layered.setDwell(Integer.parseInt(elements[columnIndex.get("minDwell")]),
+						Integer.parseInt(elements[columnIndex.get("maxDwell")]));
+				// EarlyMule-TG: per-member margin of the harder data; absent column or empty cell = global margin
+				Integer mi = columnIndex.get("margin");
+				if (mi != null && mi < elements.length && !elements[mi].isEmpty()) {
+					layered.setMemberMargin(account, Double.parseDouble(elements[mi]));
+				}
+			}
 			if(isMain){
 				alert.setMainAccount(account);
 			}
-			account.setSAR(isSAR);
+			// EarlyMule-TG: SAR is sticky. A later non-SAR row (grooming, pass_through) used to reset a laundering
+			// member, so alerts whose main account was groomed lost their SAR flag. Same output when all rows are SAR.
+			account.setSAR(account.isSAR() || isSAR);
+			alert.setSAR(isSAR);  // EarlyMule-TG: per-alert flag, see Alert.isSAR
 			scheduleModels.put(alertID, scheduleID);
 		}
 		for(long alertID : scheduleModels.keySet()){

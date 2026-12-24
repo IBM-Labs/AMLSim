@@ -88,8 +88,16 @@ public class Alert {
         return model;
     }
 
+    // EarlyMule-TG: the alert keeps its own SAR flag from alert_members.csv. It used to follow the main account,
+    // which is shared with non-SAR grooming alerts in the harder data. Same result when every alert is SAR.
+    private boolean sar = false;
+
+    void setSAR(boolean flag){
+        this.sar = flag;
+    }
+
     public boolean isSAR(){
-        return this.mainAccount != null && this.mainAccount.isSAR();
+        return this.mainAccount != null && this.sar;
     }
 }
 
